@@ -15,5 +15,6 @@
   "verify_output": "19",
   "incremental_output": "21",
   "patch_sha256": "6ea683d39fed029cbf2fc779b47f866b3dccabe64226f78bf493d144fc9698fa",
-  "recheck_findings": []
+  "recheck_findings": [],
+  "git_patch": "diff --git a/Makefile b/Makefile\n--- a/Makefile\n+++ b/Makefile\n@@ -6,7 +6,7 @@\n app: main.o helper.o\n \t$(CC) $(CFLAGS) -o $@ $^\n \n-main.o: main.c shipping.h\n+main.o: main.c shipping.h policy.h\n \t$(CC) $(CFLAGS) -c main.c -o main.o\n \n helper.o: helper.c shipping.h\n"
 }

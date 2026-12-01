@@ -1,0 +1,27 @@
+{
+  "project": "parcel shipping quote",
+  "provider": "B07",
+  "repository_url": "https://github.com/Cedar-bog/DevOps-B07.git",
+  "branch": "sample/e13-b07",
+  "configuration_id": "e13-b07-shipping-gcc-o0",
+  "base": {
+    "commit": "0773c286d5a1f7429a4bb6c22e5404df12cea43d",
+    "output_for_weight_4": "12",
+    "findings": []
+  },
+  "target": {
+    "commit": "c2260e1310afa6a2d0f46380b529a6dd62d82903",
+    "output_for_weight_4": "19",
+    "added_findings": [
+      ["MISSING", "main.o", "policy.h"]
+    ]
+  },
+  "repair_recheck": {
+    "header": "policy.h",
+    "macro": "HEAVY_PARCEL_FEE",
+    "old_value": "7",
+    "new_value": "9",
+    "output_after_rebuild_for_weight_4": "21"
+  },
+  "records": "../gate/shipping-cross-test.md"
+}
