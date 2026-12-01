@@ -18,4 +18,10 @@
 
 B07 将上述增量报告的原始字节交给本地 MDFixer。提交 `5be939f` 生成了补丁，在 Makefile 中为 `main.o` 补上 `policy.h`。修复后程序输出 19，再将头文件中的附加费从 7 调到 9，增量构建输出 21。A07 本地检测器对应用补丁的目标提交复检，缺陷列表为空。[修复请求](a07-report-b07-local-repair/repair-request.json) · [补丁](a07-report-b07-local-repair/candidate.patch) · [复检报告](a07-report-b07-local-repair/recheck-report.json) · [结果与源码版本](a07-report-b07-local-repair/result.json)
 
+### B07 已部署服务
+
+B07 线上 MDFixer 健康检查返回 HTTP 200，服务自报版本 `0.1.0`。以同一修复请求调用线上服务返回 HTTP 202。随后按任务编号查询，确认输入的报告 URI、SHA-256 和样例提交与原请求一致。
+
+任务 `job-82f8e6f65cbd456e81c39a9d1207d95d` 于 12 月 1 日 14:52（北京时间）结束，状态为 `FAILED`。错误码为 `REPAIR_6001`，错误信息指向请求中的报告 URI。流程停在读取 A07 报告，未生成补丁。当前仓库的 MDFixer 支持通过 `MDFIXER_ARTIFACT_BASE_URL` 读取外部报告，独立部署的 Compose 文件未传入该配置。部署机的实际配置与镜像提交仍需从运行容器核对。[线上任务记录](b07-shipping-hosted-repair.json) · [服务的报告解析逻辑](../../../services/md-fixer/mdfixer/service_runner.py) · [独立部署配置](../../../deploy/mdfixer/compose.yaml)
+
 E13 的双向验收还需 A07 提供其样例对 B07 部署服务的测试记录，以及双方复测签收和课程门禁结论。

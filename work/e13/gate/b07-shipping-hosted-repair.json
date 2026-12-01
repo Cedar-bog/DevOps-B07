@@ -1,0 +1,33 @@
+{
+  "scope": "Deployed B07 MDFixer consuming an A07 incremental report",
+  "checked_at_utc": "2026-12-01T06:52:58.107396+00:00",
+  "service": {
+    "health_http": 200,
+    "status": "ok",
+    "name": "mdfixer",
+    "version": "0.1.0",
+    "reported_git_commit": null
+  },
+  "request": "a07-report-b07-local-repair/repair-request.json",
+  "http": {
+    "submit": 202,
+    "poll": 200
+  },
+  "job_id": "job-82f8e6f65cbd456e81c39a9d1207d95d",
+  "trace_id": "trace-e13-b07-shipping-c2260e13",
+  "sample_commit": "c2260e1310afa6a2d0f46380b529a6dd62d82903",
+  "source_job_id": "job-05c9725498dc4fff962a454fa861a66a",
+  "source_report_uri": "artifact://pair07/job-05c9725498dc4fff962a454fa861a66a/report.json",
+  "source_report_sha256": "ebfa65630d2d0af70123d9b982b0857a1ed049c58a3bca230aee3eeed167fad0",
+  "request_matches_returned_job_input": true,
+  "status": "FAILED",
+  "error_code": "REPAIR_6001",
+  "error_summary": "report artifact not found",
+  "reference_in_error": "logical_artifact_uri",
+  "patch_generated": false,
+  "execution": {
+    "created_at": "2026-12-01T06:52:04Z",
+    "started_at": "2026-12-01T06:52:04Z",
+    "finished_at": "2026-12-01T06:52:13Z"
+  }
+}
