@@ -633,6 +633,7 @@ def run_contract_repair(
             new_value=recheck_data["new_value"],
             target=recheck_data["target"],
             program=recheck_data["program"],
+            expected_output=expected_incremental,
             timeout=min(timeout, int(_remaining(deadline))),
             env=safe_env(),
         )
