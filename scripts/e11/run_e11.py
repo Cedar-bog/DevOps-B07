@@ -318,7 +318,7 @@ def run(workspace: Path, out: Path, env: dict[str, str]) -> dict[str, Any]:
     run_id = out.name
     remote_base = f"/tmp/b07-e11-{run_id.replace(':', '').replace('-', '')}"
     report = json.loads((FIXTURES / "fixed-md-report.json").read_text(encoding="utf-8"))
-    report_raw = (FIXTURES / "fixed-md-report.json").read_bytes()
+    report_raw = (json.dumps(report, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n").encode()
     draft_request = json.loads((FIXTURES / "draft-request.json").read_text(encoding="utf-8"))
     repair_request = json.loads((FIXTURES / "repair-request.json").read_text(encoding="utf-8"))
     draft_request["input"]["idempotency_key"] = f"e11-draft-{run_id}"
