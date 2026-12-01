@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Mapping
 from uuid import uuid4
 
-from .candidate import CandidateError, basic_reasons, extract_candidates, select_candidate
+from .candidate import CandidateError, apt_mirror_variant, basic_reasons, extract_candidates, select_candidate
 from .docker import (
     CommandResult,
     DockerError,
@@ -430,9 +430,13 @@ def run_contract_repair(
         *,
         docker: str = "docker",
         runner: Runner | None = None,
+        apt_mirror: str | None = None,
 ) -> RepairOutcome:
     started = time.monotonic()
     deadline = started + int(data["time_limit"])
+    mirror = (apt_mirror or "").strip() or None
+    if mirror and not re.fullmatch(r"[A-Za-z0-9.-]+", mirror):
+        raise ServiceError("ENV_3002", "apt mirror must be a hostname")
     work_dir.mkdir(parents=True, exist_ok=True)
     repo = work_dir / "repo"
     _clone(data["repository"], repo, deadline)
@@ -457,7 +461,7 @@ def run_contract_repair(
     for iteration in range(1, int(data["max_iterations"]) + 1):
         _remaining(deadline)
         dockerfile = repo / "Dockerfile.draft"
-        dockerfile.write_text(current, encoding="utf-8")
+        dockerfile.write_text(apt_mirror_variant(current, mirror) or current, encoding="utf-8")
         tag = f"b07-draft:{job_id}-{iteration}"
         try:
             build = build_image(

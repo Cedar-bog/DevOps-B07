@@ -182,3 +182,17 @@ def test_round_log_is_written(tmp_path: Path):
     relative = _write_round_log(tmp_path, 1, "build", "full log\n")
     assert relative == "logs/round-01-build.log"
     assert (tmp_path / relative).read_text(encoding="utf-8") == "full log\n"
+
+
+def test_apt_mirror_variant_rewrites_debian_sources():
+    from draft.candidate import apt_mirror_variant
+
+    text = "FROM python:3.13-slim\nRUN apt-get update && apt-get install -y make\n"
+    variant = apt_mirror_variant(text, "repo.huaweicloud.com")
+    assert variant is not None
+    lines = variant.splitlines()
+    assert lines[0] == "FROM python:3.13-slim"
+    assert lines[1].startswith("RUN sed -i ")
+    assert "deb.debian.org" in lines[1]
+    assert "repo.huaweicloud.com" in lines[1]
+    assert apt_mirror_variant("FROM python:3.13-slim\nRUN echo hi\n", "repo.huaweicloud.com") is None

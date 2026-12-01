@@ -64,7 +64,7 @@ def _llm_from_headers(headers: Mapping[str, str]) -> LLMConfig:
 
 
 class DraftService:
-    def __init__(self, data_dir: Path, *, docker: str = "docker") -> None:
+    def __init__(self, data_dir: Path, *, docker: str = "docker", apt_mirror: str | None = None) -> None:
         self.data_dir = data_dir.resolve()
         self.jobs_dir = self.data_dir / "jobs"
         self.logs_dir = self.data_dir / "logs"
@@ -72,6 +72,7 @@ class DraftService:
         self.logs_dir.mkdir(parents=True, exist_ok=True)
         self.store = JobStore(self.data_dir / "jobs.db")
         self.docker = docker
+        self.apt_mirror = (apt_mirror or "").strip() or None
         self.queue: queue.Queue[tuple[str, LLMConfig] | None] = queue.Queue()
         self.stop_event = threading.Event()
         self.worker = threading.Thread(target=self._work, name="draft-worker", daemon=True)
@@ -151,6 +152,7 @@ class DraftService:
                     job_id,
                     work_dir,
                     docker=self.docker,
+                    apt_mirror=self.apt_mirror,
                 )
                 self.store.succeed(job_id, outcome.output)
                 LOGGER.info("succeeded %s", job_id)
@@ -290,12 +292,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="job, artifact and log directory",
     )
     parser.add_argument("--docker", default=os.environ.get("DRAFT_DOCKER", "docker"))
+    parser.add_argument(
+        "--apt-mirror",
+        default=os.environ.get("DRAFT_APT_MIRROR", ""),
+        help="hostname used to rewrite Debian apt sources in build-only Dockerfiles",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    service = DraftService(Path(args.data_dir), docker=args.docker)
+    service = DraftService(Path(args.data_dir), docker=args.docker, apt_mirror=args.apt_mirror)
     service.start()
     server = ThreadingHTTPServer((args.host, args.port), _handler(service))
     server.daemon_threads = True
