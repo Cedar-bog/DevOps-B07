@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import io
 import json
 import shutil
 import subprocess
@@ -295,6 +296,45 @@ def test_report_hash_is_checked(tmp_path: Path):
             None,
         )
     assert exc.value.code == "REPAIR_6004"
+
+
+def test_resolve_report_uses_configured_upstream(tmp_path: Path, monkeypatch):
+    report = b'{"findings": []}'
+    digest = hashlib.sha256(report).hexdigest()
+
+    def open_report(request, *, timeout):
+        assert request.full_url == "https://example.test/read/test-capability/pair07/test/report.json"
+        response = io.BytesIO(report)
+        response.headers = {"X-Artifact-Sha256": digest, "Content-Type": "application/json"}
+        return response
+
+    monkeypatch.setattr(service_runner.urllib.request, "urlopen", open_report)
+    assert service_runner._resolve_report(
+        tmp_path,
+        "artifact://pair07/test/report.json",
+        digest,
+        "https://example.test/read/test-capability/",
+    ) == {"findings": []}
+
+
+@pytest.mark.parametrize(
+    ("http_status", "expected_code"),
+    [(404, "REPAIR_6001"), (403, "REPAIR_6005"), (502, "REPAIR_6000"), (None, "REPAIR_6000")],
+)
+def test_report_download_errors_hide_private_url(monkeypatch, http_status, expected_code):
+    def fail(request, *, timeout):
+        if http_status is None:
+            raise urllib.error.URLError(request.full_url)
+        raise urllib.error.HTTPError(request.full_url, http_status, request.full_url, {}, io.BytesIO())
+
+    monkeypatch.setattr(service_runner.urllib.request, "urlopen", fail)
+    with pytest.raises(service_runner.ServiceError) as error:
+        service_runner._fetch_report("https://example.test/read/test-capability/pair07/test/report.json")
+
+    assert error.value.code == expected_code
+    assert "test-capability" not in str(error.value)
+    if http_status is not None:
+        assert f"HTTP {http_status}" in str(error.value)
 
 
 def test_artifact_path_limits_pair(tmp_path: Path):

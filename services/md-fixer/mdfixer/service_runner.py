@@ -9,6 +9,7 @@ incremental rebuild and declaration recheck before returning a patch.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -307,8 +308,8 @@ def _parse_report(raw: bytes) -> dict:
 
 
 def _fetch_report(url: str) -> tuple[bytes, str | None, str | None]:
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
     try:
+        request = urllib.request.Request(url, headers={"Accept": "application/json"})
         with urllib.request.urlopen(request, timeout=30) as response:
             raw = response.read(MAX_REPORT_BYTES + 1)
             if len(raw) > MAX_REPORT_BYTES:
@@ -320,13 +321,15 @@ def _fetch_report(url: str) -> tuple[bytes, str | None, str | None]:
                 response.headers.get("Content-Type"),
             )
     except urllib.error.HTTPError as exc:
-        if exc.code == 404:
-            raise ServiceError("REPAIR_6001", f"report artifact not found: {url}") from exc
-        if exc.code == 403:
-            raise ServiceError("REPAIR_6005", f"report artifact access denied: {url}") from exc
-        raise ServiceError("REPAIR_6000", f"report artifact request failed: HTTP {exc.code}") from exc
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise ServiceError("REPAIR_6000", f"report artifact request failed: {exc}") from exc
+        # The upstream URL can contain a private artifact-read token.
+        with exc:
+            if exc.code == 404:
+                raise ServiceError("REPAIR_6001", "report artifact not found at upstream service (HTTP 404)") from None
+            if exc.code == 403:
+                raise ServiceError("REPAIR_6005", "report artifact access denied by upstream service (HTTP 403)") from None
+            raise ServiceError("REPAIR_6000", f"report artifact request failed: HTTP {exc.code}") from None
+    except (OSError, ValueError, http.client.HTTPException):
+        raise ServiceError("REPAIR_6000", "report artifact request failed: invalid URL or connection error") from None
 
 
 def _resolve_report(
@@ -355,7 +358,7 @@ def _resolve_report(
         raw, header_sha, content_type = _fetch_report(url)
         digest = hashlib.sha256(raw).hexdigest()
         if content_type and "json" not in content_type.lower():
-            raise ServiceError("REPAIR_6003", f"report artifact is not JSON: {content_type}")
+            raise ServiceError("REPAIR_6003", "upstream report artifact is not JSON")
     else:
         raise ServiceError("REPAIR_6001", f"report artifact not found: {uri}")
 
