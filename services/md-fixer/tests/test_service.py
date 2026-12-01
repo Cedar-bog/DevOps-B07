@@ -159,13 +159,19 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def test_contract_runner_accepts_fixture(tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize("output_offset", [0, 2])
+def test_contract_runner_accepts_fixture(tmp_path: Path, monkeypatch, output_offset):
     if not shutil.which("make") or not shutil.which("gcc"):
         pytest.skip("GNU Make or gcc is unavailable")
     project = tmp_path / "project"
     project.mkdir()
     for name in ("main.c", "config.h", "unused.h"):
         shutil.copyfile(FIXTURE / name, project / name)
+    main = project / "main.c"
+    main.write_text(
+        main.read_text(encoding="utf-8").replace("VALUE);", f"VALUE + {output_offset});"),
+        encoding="utf-8",
+    )
     (project / "Makefile").write_bytes((FIXTURE / "Makefile").read_bytes())
     _git(project, "init", "-q")
     _git(project, "add", ".")
@@ -215,6 +221,8 @@ def test_contract_runner_accepts_fixture(tmp_path: Path, monkeypatch):
     payload["input"]["repository"]["commit"] = commit
     payload["input"]["commit"] = commit
     payload["input"]["md_report_sha256"] = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    payload["input"]["env"]["verify_expected_output"] = str(1 + output_offset)
+    payload["input"]["recheck"]["expected_output"] = str(2 + output_offset)
     data = validate_request(payload)
 
     def fake_clone(repository, destination, deadline):
@@ -236,6 +244,8 @@ def test_contract_runner_accepts_fixture(tmp_path: Path, monkeypatch):
         "redundant_preserved": True,
     }
     assert output["recheck"]["incremental"]["ok"] is True
+    assert output["recheck"]["incremental"]["expected_output"] == str(2 + output_offset)
+    assert output["recheck"]["incremental"]["observed_output"] == str(2 + output_offset)
     assert output["rejected_candidates"] == []
 
 

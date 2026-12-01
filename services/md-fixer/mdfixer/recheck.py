@@ -109,12 +109,14 @@ def run_incremental(
         new_value: str = "2",
         target: str = "app",
         program: str = "app",
+        expected_output: str | None = None,
         timeout: int = 120,
         env: dict[str, str] | None = None,
         settle_seconds: float = 1.05,
 ) -> IncrementalResult:
     """Modify a header without cleaning, then require a rebuild and new output."""
     root = Path(sandbox).resolve()
+    expected = str(new_value) if expected_output is None else expected_output
     header_path = project_file(root, header)
     affected = _affected_objects(root, header)
     before = _object_mtimes(root)
@@ -123,12 +125,12 @@ def run_incremental(
         changed = advance_header(header_path, macro, old_value, new_value)
     except RepairError as exc:
         build = CommandResult(False, None, ("make", target), error=str(exc))
-        program_result = ProgramResult(False, None, "", str(new_value), program)
+        program_result = ProgramResult(False, None, "", expected, program)
         return IncrementalResult(False, False, False, build, program_result, "", str(exc))
     if not changed:
         error = f"{header} does not contain {macro} {old_value}"
         build = CommandResult(False, None, ("make", target), error=error)
-        program_result = ProgramResult(False, None, "", str(new_value), program)
+        program_result = ProgramResult(False, None, "", expected, program)
         return IncrementalResult(False, False, False, build, program_result, "", error)
 
     build = run_make(root, target, timeout=timeout, env=env)
@@ -140,9 +142,9 @@ def run_incremental(
     else:
         rebuilt = any(before.get(name) != mtime or name not in before for name, mtime in after.items())
     program_result = (
-        run_program(root, program, new_value, timeout=timeout, env=env)
+        run_program(root, program, expected, timeout=timeout, env=env)
         if build.ok
-        else ProgramResult(False, None, "", str(new_value), program, error="build failed")
+        else ProgramResult(False, None, "", expected, program, error="build failed")
     )
     ok = build.ok and rebuilt and program_result.ok
     error = None
