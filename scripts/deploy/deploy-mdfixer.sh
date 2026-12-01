@@ -10,10 +10,22 @@ RUN_DIR="$ROOT/work/deploy-mdfixer/$RUN_ID"
 REMOTE_DIR="/opt/devops-b07/mdfixer"
 STAGE="$REMOTE_DIR/stage-$RUN_ID"
 DATA_DIR="$REMOTE_DIR/data"
+REMOTE_ENV="$REMOTE_DIR/service.env"
 TAG="$(git -C "$ROOT" rev-parse HEAD)"
+if [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
+  TAG="$TAG-dirty"
+fi
 
 log() { printf '%s\n' "$*"; }
 fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+env_value() {
+  local key="$1" value
+  value="$(sed -n "s/^[[:space:]]*\(export[[:space:]]*\)\?${key}[[:space:]]*=[[:space:]]*//p" "$ENV_FILE" | tail -n 1 | tr -d '\r')"
+  value="${value%\"}"; value="${value#\"}"
+  value="${value%\'}"; value="${value#\'}"
+  printf '%s' "$value"
+}
 
 [ -f "$ENV_FILE" ] || fail "missing $ENV_FILE"
 [ -x "$REMOTE" ] || fail "missing executable $REMOTE"
@@ -21,6 +33,11 @@ fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 [ -f "$ROOT/deploy/mdfixer/compose.yaml" ] || fail "missing deploy/mdfixer/compose.yaml"
 [ ! -e "$RUN_DIR" ] || fail "evidence directory already exists: $RUN_DIR"
 mkdir -p "$RUN_DIR"
+
+ARTIFACT_BASE_URL="$(env_value MDFIXER_ARTIFACT_BASE_URL)"
+case "$ARTIFACT_BASE_URL" in
+  *"'"*|*$'\n'*) fail "MDFIXER_ARTIFACT_BASE_URL contains unsupported characters" ;;
+esac
 
 log "==> deploy MDFixer $TAG"
 
@@ -51,7 +68,9 @@ PREVIOUS_TAG="$("$REMOTE" --shell "cat '$REMOTE_DIR/current_tag' 2>/dev/null || 
 log "==> previous tag: ${PREVIOUS_TAG:-none}"
 
 log "==> start service"
-if ! "$REMOTE" --shell "mkdir -p '$DATA_DIR' && cp '$STAGE/deploy/mdfixer/compose.yaml' '$REMOTE_DIR/compose.yaml' && cd '$REMOTE_DIR' && IMAGE_TAG='$TAG' DATA_DIR='$DATA_DIR' docker compose -p b07-mdfixer -f compose.yaml up -d --remove-orphans"; then
+printf "MDFIXER_ARTIFACT_BASE_URL='%s'\n" "$ARTIFACT_BASE_URL" \
+  | "$REMOTE" --shell "umask 077; mkdir -p '$REMOTE_DIR' && cat > '$REMOTE_ENV' && chmod 600 '$REMOTE_ENV'"
+if ! "$REMOTE" --shell "mkdir -p '$DATA_DIR' && cp '$STAGE/deploy/mdfixer/compose.yaml' '$REMOTE_DIR/compose.yaml' && cd '$REMOTE_DIR' && IMAGE_TAG='$TAG' DATA_DIR='$DATA_DIR' docker compose --env-file service.env -p b07-mdfixer -f compose.yaml up -d --remove-orphans"; then
   "$REMOTE" --shell "rm -rf '$STAGE'" >/dev/null 2>&1 || true
   fail "compose start failed"
 fi
@@ -70,7 +89,7 @@ done
 if [ "$HEALTH_OK" -ne 1 ]; then
   if [ -n "$PREVIOUS_TAG" ]; then
     log "==> health failed; rollback to $PREVIOUS_TAG"
-    "$REMOTE" --shell "cd '$REMOTE_DIR' && IMAGE_TAG='$PREVIOUS_TAG' DATA_DIR='$DATA_DIR' docker compose -p b07-mdfixer -f compose.yaml up -d --remove-orphans" >>"$RUN_DIR/health.log" 2>&1 || true
+    "$REMOTE" --shell "cd '$REMOTE_DIR' && IMAGE_TAG='$PREVIOUS_TAG' DATA_DIR='$DATA_DIR' docker compose --env-file service.env -p b07-mdfixer -f compose.yaml up -d --remove-orphans" >>"$RUN_DIR/health.log" 2>&1 || true
   else
     "$REMOTE" --shell "cd '$REMOTE_DIR' && docker compose -p b07-mdfixer -f compose.yaml down" >>"$RUN_DIR/health.log" 2>&1 || true
   fi
