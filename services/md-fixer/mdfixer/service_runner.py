@@ -321,12 +321,13 @@ def _fetch_report(url: str) -> tuple[bytes, str | None, str | None]:
             )
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
-            raise ServiceError("REPAIR_6001", f"report artifact not found: {url}") from exc
+            raise ServiceError("REPAIR_6001", "report artifact not found") from exc
         if exc.code == 403:
-            raise ServiceError("REPAIR_6005", f"report artifact access denied: {url}") from exc
+            raise ServiceError("REPAIR_6005", "report artifact access denied") from exc
         raise ServiceError("REPAIR_6000", f"report artifact request failed: HTTP {exc.code}") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise ServiceError("REPAIR_6000", f"report artifact request failed: {exc}") from exc
+        reason = getattr(exc, "reason", None) or exc.__class__.__name__
+        raise ServiceError("REPAIR_6000", f"report artifact request failed: {reason}") from exc
 
 
 def _resolve_report(

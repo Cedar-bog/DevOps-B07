@@ -347,3 +347,63 @@ def test_report_type_is_checked(tmp_path: Path):
             None,
         )
     assert exc.value.code == "REPAIR_6003"
+
+
+def test_report_is_fetched_from_base_url_and_errors_are_redacted(tmp_path: Path):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    report = {
+        "schema_version": "1.0",
+        "repository": {"url": "https://example.com/repo.git", "commit": "a" * 40},
+        "configuration_id": "test",
+        "findings": [],
+    }
+    raw = json.dumps(report).encode("utf-8")
+    digest = hashlib.sha256(raw).hexdigest()
+    seen = []
+    secret = "private-token"
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            seen.append(self.path)
+            if self.path.endswith("/missing/report.json"):
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("X-Artifact-Sha256", digest)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def log_message(self, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{server.server_port}/read/{secret}"
+        loaded = service_runner._resolve_report(
+            tmp_path,
+            "artifact://pair07/job-1/report.json",
+            digest,
+            base,
+        )
+        assert loaded["configuration_id"] == "test"
+        assert seen[-1] == f"/read/{secret}/pair07/job-1/report.json"
+
+        with pytest.raises(service_runner.ServiceError) as exc:
+            service_runner._resolve_report(
+                tmp_path,
+                "artifact://pair07/missing/report.json",
+                None,
+                base,
+            )
+        assert exc.value.code == "REPAIR_6001"
+        assert secret not in str(exc.value)
+    finally:
+        server.shutdown()
+        server.server_close()
