@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "policy.h"
 #include "shipping.h"
 
 int main(int argc, char **argv) {
@@ -17,6 +18,9 @@ int main(int argc, char **argv) {
     }
 
     int cost = base_shipping_cost((int)weight);
+    if (weight >= HEAVY_PARCEL_WEIGHT) {
+        cost += HEAVY_PARCEL_FEE;
+    }
     printf("%d\n", cost);
     return 0;
 }
