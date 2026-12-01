@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0",
+  "trace_id": "trace-e13-b07-shipping-c2260e13",
+  "job_type": "FULL_CHECK",
+  "input": {
+    "repository": {
+      "url": "https://github.com/Cedar-bog/DevOps-B07.git",
+      "commit": "0773c286d5a1f7429a4bb6c22e5404df12cea43d"
+    },
+    "environment": {
+      "image": "course-e11:241098114-20261128-01",
+      "project_root": "/workspace/project"
+    },
+    "build": {
+      "clean_command": "make clean",
+      "build_command": "make app",
+      "verify_command": "make verify",
+      "timeout_seconds": 900
+    },
+    "configuration_id": "e13-b07-shipping-gcc-o0",
+    "commit": "0773c286d5a1f7429a4bb6c22e5404df12cea43d",
+    "defined_by": "A07",
+    "idempotency_key": "e13-b07-shipping-full-c2260e1310af-r2-t900"
+  },
+  "job_id": "job-c6d9177d4a074269a166fdfbb16a69f9",
+  "status": "SUCCEEDED",
+  "execution": {
+    "created_at": "2026-12-01T06:29:22.118872+00:00",
+    "started_at": "2026-12-01T06:29:22.119214+00:00",
+    "finished_at": "2026-12-01T06:29:33.790130+00:00"
+  },
+  "output": {
+    "reused": [],
+    "refreshed": [
+      "main.o",
+      "helper.o"
+    ],
+    "added": [],
+    "resolved": [],
+    "comparison": {
+      "actual_equal": true,
+      "declared_equal": true,
+      "findings_equal": true
+    },
+    "patch_sha256": null,
+    "commit": "0773c286d5a1f7429a4bb6c22e5404df12cea43d",
+    "artifacts": {
+      "report.json": {
+        "uri": "artifact://pair07/job-c6d9177d4a074269a166fdfbb16a69f9/report.json",
+        "sha256": "d9cc5cc33b6d98ed0332f00a6d0e5a113bf02505a31bab1d12310b9fb230b2e1",
+        "bytes": 296
+      },
+      "cache.json": {
+        "uri": "artifact://pair07/job-c6d9177d4a074269a166fdfbb16a69f9/cache.json",
+        "sha256": "a1025aa01a078023715efb0e9680404fc9778b7f4af5a24e9b36f3b79f808e49",
+        "bytes": 1404
+      },
+      "evidence.tar.gz": {
+        "uri": "artifact://pair07/job-c6d9177d4a074269a166fdfbb16a69f9/evidence.tar.gz",
+        "sha256": "59ed174c812832bba39a3d720dc6dea637f45ebfe535d0af79866836a443269d",
+        "bytes": 19875
+      }
+    }
+  },
+  "error": null
+}

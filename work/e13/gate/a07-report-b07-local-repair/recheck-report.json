@@ -1,0 +1,10 @@
+{
+  "schema_version": "1.0",
+  "repository": {
+    "url": "https://github.com/Cedar-bog/DevOps-B07.git",
+    "commit": "c2260e1310afa6a2d0f46380b529a6dd62d82903"
+  },
+  "configuration_id": "e13-b07-shipping-gcc-o0",
+  "producer_job_id": "local-recheck",
+  "findings": []
+}

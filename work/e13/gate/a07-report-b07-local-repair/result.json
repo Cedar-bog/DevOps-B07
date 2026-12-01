@@ -1,0 +1,19 @@
+{
+  "status": "PASSED",
+  "scope": "A07 deployed report consumed by local B07 MDFixer, patched sample checked by local A07 worker",
+  "b07_commit": "5be939fe7232e693bf7126aeded963ed1ad849c0",
+  "a07_worker_commit": "2c3cf989d7559b88a172b374216a27f0a64e7307",
+  "source_job_id": "job-05c9725498dc4fff962a454fa861a66a",
+  "source_trace_id": "trace-e13-b07-shipping-c2260e13",
+  "sample_commit": "c2260e1310afa6a2d0f46380b529a6dd62d82903",
+  "source_report_uri": "artifact://pair07/job-05c9725498dc4fff962a454fa861a66a/report.json",
+  "source_report_sha256": "ebfa65630d2d0af70123d9b982b0857a1ed049c58a3bca230aee3eeed167fad0",
+  "source_report": "../../test-a07/hosted-20261201T063132Z-apish5q_/incremental/report.json",
+  "source_artifact_transport": "downloaded original bytes in a local artifact store",
+  "repository_transport": "verified sample Git bundle",
+  "accepted": true,
+  "verify_output": "19",
+  "incremental_output": "21",
+  "patch_sha256": "6ea683d39fed029cbf2fc779b47f866b3dccabe64226f78bf493d144fc9698fa",
+  "recheck_findings": []
+}

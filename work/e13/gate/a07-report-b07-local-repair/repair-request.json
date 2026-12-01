@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.0",
+  "trace_id": "trace-e13-b07-shipping-c2260e13",
+  "job_type": "REPAIR",
+  "input": {
+    "repository": {
+      "url": "https://github.com/Cedar-bog/DevOps-B07.git",
+      "commit": "c2260e1310afa6a2d0f46380b529a6dd62d82903"
+    },
+    "commit": "c2260e1310afa6a2d0f46380b529a6dd62d82903",
+    "md_report_uri": "artifact://pair07/job-05c9725498dc4fff962a454fa861a66a/report.json",
+    "md_report_sha256": "ebfa65630d2d0af70123d9b982b0857a1ed049c58a3bca230aee3eeed167fad0",
+    "makefile": "Makefile",
+    "env": {
+      "build": "make clean && make app",
+      "verify": "./app",
+      "verify_expected_output": "19"
+    },
+    "recheck": {
+      "header": "policy.h",
+      "macro": "HEAVY_PARCEL_FEE",
+      "old_value": "7",
+      "new_value": "9",
+      "target": "app",
+      "program": "./app",
+      "expected_output": "21",
+      "timeout_seconds": 120
+    },
+    "idempotency_key": "e13-b07-repair-job-05c9725498dc4fff962a454fa861a66a",
+    "time_limit": 240
+  }
+}

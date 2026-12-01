@@ -1,0 +1,30 @@
+{
+  "repository": "https://github.com/Cedar-bog/DevOps-B07.git",
+  "sample_branch": "sample/e13-b07",
+  "base_commit": "0773c286d5a1f7429a4bb6c22e5404df12cea43d",
+  "target_commit": "c2260e1310afa6a2d0f46380b529a6dd62d82903",
+  "trace_id": "trace-e13-b07-shipping-c2260e13",
+  "full": {
+    "job_id": "job-07972967f3974d8087a6281628b3d094",
+    "status": "TIMED_OUT",
+    "error_code": "EXEC_4002",
+    "stage": "git clone",
+    "started_at": "2026-12-01T06:14:05.826256+00:00",
+    "finished_at": "2026-12-01T06:16:05.827855+00:00",
+    "elapsed_seconds": 120.002,
+    "timeout_seconds": 120,
+    "cache_available": false
+  },
+  "incremental": {
+    "status": "NOT_RUN",
+    "reason": "Full job produced no baseline cache."
+  },
+  "control": {
+    "scope": "B07 client machine",
+    "clone_seconds": 2.84,
+    "same_commit_checked_out": true
+  },
+  "issue": "https://github.com/jkiuiui0058/DevOps-A07/issues/19",
+  "source_state_sha256": "f70a8fc11e596f8efe6d1a0a60ffd6fe3d1054e6c9e68cfd01e581787f6bf32b",
+  "issue_resolution": "https://github.com/jkiuiui0058/DevOps-A07/issues/19#issuecomment-7303069526"
+}

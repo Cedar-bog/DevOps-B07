@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "trace_id": "trace-e13-b07-shipping-c2260e13",
+  "job_type": "FULL_CHECK",
+  "input": {
+    "repository": {
+      "url": "https://github.com/Cedar-bog/DevOps-B07.git",
+      "commit": "0773c286d5a1f7429a4bb6c22e5404df12cea43d"
+    },
+    "environment": {
+      "image": "course-e11:241098114-20261128-01",
+      "project_root": "/workspace/project"
+    },
+    "build": {
+      "clean_command": "make clean",
+      "build_command": "make app",
+      "verify_command": "make verify",
+      "timeout_seconds": 900
+    },
+    "configuration_id": "e13-b07-shipping-gcc-o0",
+    "commit": "0773c286d5a1f7429a4bb6c22e5404df12cea43d",
+    "defined_by": "A07",
+    "idempotency_key": "e13-b07-shipping-full-c2260e1310af-r2-t900"
+  }
+}

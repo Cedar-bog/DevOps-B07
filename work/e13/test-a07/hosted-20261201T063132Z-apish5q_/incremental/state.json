@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0",
+  "trace_id": "trace-e13-b07-shipping-c2260e13",
+  "job_type": "INCREMENTAL_CHECK",
+  "input": {
+    "repository": {
+      "url": "https://github.com/Cedar-bog/DevOps-B07.git",
+      "commit": "c2260e1310afa6a2d0f46380b529a6dd62d82903"
+    },
+    "environment": {
+      "image": "course-e11:241098114-20261128-01",
+      "project_root": "/workspace/project"
+    },
+    "build": {
+      "clean_command": "make clean",
+      "build_command": "make app",
+      "verify_command": "make verify",
+      "timeout_seconds": 900
+    },
+    "configuration_id": "e13-b07-shipping-gcc-o0",
+    "commit": "c2260e1310afa6a2d0f46380b529a6dd62d82903",
+    "defined_by": "A07",
+    "idempotency_key": "e13-b07-shipping-incremental-c2260e1310af-r2-t900",
+    "base_commit": "0773c286d5a1f7429a4bb6c22e5404df12cea43d",
+    "baseline": {
+      "commit": "0773c286d5a1f7429a4bb6c22e5404df12cea43d",
+      "configuration_id": "e13-b07-shipping-gcc-o0",
+      "actual_graph_uri": "artifact://pair07/job-c6d9177d4a074269a166fdfbb16a69f9/cache.json",
+      "sha256": "a1025aa01a078023715efb0e9680404fc9778b7f4af5a24e9b36f3b79f808e49"
+    }
+  },
+  "job_id": "job-05c9725498dc4fff962a454fa861a66a",
+  "status": "SUCCEEDED",
+  "execution": {
+    "created_at": "2026-12-01T06:31:42.427960+00:00",
+    "started_at": "2026-12-01T06:31:42.428338+00:00",
+    "finished_at": "2026-12-01T06:31:53.836683+00:00"
+  },
+  "output": {
+    "reused": [],
+    "refreshed": [
+      "main.o",
+      "helper.o"
+    ],
+    "added": [
+      [
+        "MISSING",
+        "main.o",
+        "policy.h"
+      ]
+    ],
+    "resolved": [],
+    "comparison": {
+      "actual_equal": true,
+      "declared_equal": true,
+      "findings_equal": true
+    },
+    "patch_sha256": null,
+    "commit": "c2260e1310afa6a2d0f46380b529a6dd62d82903",
+    "artifacts": {
+      "report.json": {
+        "uri": "artifact://pair07/job-05c9725498dc4fff962a454fa861a66a/report.json",
+        "sha256": "ebfa65630d2d0af70123d9b982b0857a1ed049c58a3bca230aee3eeed167fad0",
+        "bytes": 696
+      },
+      "cache.json": {
+        "uri": "artifact://pair07/job-05c9725498dc4fff962a454fa861a66a/cache.json",
+        "sha256": "8c929d1dea86fefcf576c2ea648af2660eda957122384585d076fd2249d0252d",
+        "bytes": 1798
+      },
+      "evidence.tar.gz": {
+        "uri": "artifact://pair07/job-05c9725498dc4fff962a454fa861a66a/evidence.tar.gz",
+        "sha256": "81c15b71713dbbc6e0e847f49fc37f4b93728e90c4cbdf3c07bf9ddfe44ac36b",
+        "bytes": 20411
+      }
+    }
+  },
+  "error": null
+}

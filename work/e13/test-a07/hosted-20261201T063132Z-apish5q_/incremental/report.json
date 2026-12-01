@@ -1,0 +1,25 @@
+{
+  "schema_version": "1.0",
+  "repository": {
+    "url": "https://github.com/Cedar-bog/DevOps-B07.git",
+    "commit": "c2260e1310afa6a2d0f46380b529a6dd62d82903"
+  },
+  "configuration_id": "e13-b07-shipping-gcc-o0",
+  "producer_job_id": "job-05c9725498dc4fff962a454fa861a66a",
+  "findings": [
+    {
+      "type": "MISSING",
+      "target": "main.o",
+      "dependency": "policy.h",
+      "finding_id": "finding-1",
+      "commit": "c2260e1310afa6a2d0f46380b529a6dd62d82903",
+      "configuration_id": "e13-b07-shipping-gcc-o0",
+      "detector": "ECHECKER",
+      "position": {
+        "file": "Makefile",
+        "line": 9,
+        "declaration": "main.o: main.c shipping.h"
+      }
+    }
+  ]
+}
