@@ -10,6 +10,7 @@ services:
       - ${DATA_DIR:-./data}:/data
     environment:
       MDFIXER_DATA_DIR: /data
+      MDFIXER_ARTIFACT_BASE_URL: ${MDFIXER_ARTIFACT_BASE_URL:-}
     user: "0:0"
     cpus: 2
     mem_limit: 1g

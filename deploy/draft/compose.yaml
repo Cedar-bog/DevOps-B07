@@ -13,6 +13,7 @@ services:
     environment:
       DRAFT_DATA_DIR: /data
       DRAFT_DOCKER: docker
+      DRAFT_APT_MIRROR: ${DRAFT_APT_MIRROR:-repo.huaweicloud.com}
     user: "0:0"
     cpus: 2
     mem_limit: 1g
