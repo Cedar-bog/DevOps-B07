@@ -212,7 +212,7 @@ evidence/e8/
 
 | 状态 | 负责人 |
 |------|:------:|
-| 已认领 | 姚睿哲 |
+| 技术验收完成，待 A07 签收 | 姚睿哲 |
 
 #### 任务
 
@@ -220,6 +220,13 @@ evidence/e8/
 - 测试 A07 的 BuildChecker 与 EChecker，发现问题时随 Issue 提交样例和日志
 - 接收 A07 对 DRAFT 与 MDFixer 的交叉测试，按 Issue 修复并提交关联 Issue 的 PR
 - 用同一用例复测，双方签收，汇总质量门禁结论
+
+#### 进展
+
+- B07 调用 A07 的 BuildChecker 和 EChecker，全量、增量复测通过。[A07 #19](https://github.com/jkiuiui0058/DevOps-A07/issues/19#issuecomment-7303069526)
+- A07 的首轮互测验证了 DRAFT 构建，并发现 MDFixer 误拒绝正确补丁。MDFixer 已改为按请求的 `recheck.expected_output` 校验增量输出。构建或运行验证超时会标记为 `TIMED_OUT`，在 Linux 上终止进程组并清理验证目录。[A07 首轮报告](https://github.com/jkiuiui0058/DevOps-A07/tree/30a025e6ff9776e6694f9ba660af23287cd11b7f/E13/241098114) · [B07 #54](https://github.com/Cedar-bog/DevOps-B07/issues/54)
+- 修复上线后，A07 校准样例和 B07 运费样例用原输入复测通过，输出分别为 `27` 和 `21`，两项补丁均被接受。#54 已关闭，#55 已合并到 `main`，合并提交 `ceee122` 的 E7 和 E10 检查均通过。[PR #55](https://github.com/Cedar-bog/DevOps-B07/pull/55) · [CI 检查](https://github.com/Cedar-bog/DevOps-B07/commit/ceee122d2a2916ff8ee63911eab6a16854fba84b/checks)
+- C1–C8 检查、部署扫描和复测证据已归档到 `B07-E13-evidence-pending.zip`。最终门禁待 A07 确认修复后的复测结果。教师隐藏测试摘要留待课程安排，本次提交暂不纳入。
 
 #### 产物
 
