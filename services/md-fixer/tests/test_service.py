@@ -159,8 +159,8 @@ def _git(root: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-@pytest.mark.parametrize("output_offset", [0, 2])
-def test_contract_runner_accepts_fixture(tmp_path: Path, monkeypatch, output_offset):
+@pytest.mark.parametrize(("output_offset", "timeout_stage"), [(0, None), (2, None), (0, "build"), (0, "verify")])
+def test_contract_runner_accepts_fixture(tmp_path: Path, monkeypatch, output_offset, timeout_stage):
     if not shutil.which("make") or not shutil.which("gcc"):
         pytest.skip("GNU Make or gcc is unavailable")
     project = tmp_path / "project"
@@ -229,6 +229,25 @@ def test_contract_runner_accepts_fixture(tmp_path: Path, monkeypatch, output_off
         shutil.copytree(project, destination)
 
     monkeypatch.setattr(service_runner, "_clone", fake_clone)
+    if timeout_stage:
+        actual_run = service_runner._run_command
+        ref = data["env"][timeout_stage]
+
+        def run_with_timeout(command, cwd, timeout):
+            if command == ref:
+                return service_runner.CommandOutcome(False, None, command, "", "", timed_out=True, error="timed out")
+            return actual_run(command, cwd, timeout)
+
+        monkeypatch.setattr(service_runner, "_run_command", run_with_timeout)
+        with pytest.raises(service_runner.ServiceError) as error:
+            run_contract_repair(data, None, "job-test", tmp_path / "work", tmp_path / "data")
+        assert error.value.code == "EXEC_4002"
+        assert error.value.details == {"stage": timeout_stage}
+        assert not (tmp_path / "work" / "sandbox").exists()
+        assert _git(project, "rev-parse", "HEAD") == commit
+        assert not _git(project, "status", "--porcelain")
+        return
+
     output = run_contract_repair(data, None, "job-test", tmp_path / "work", tmp_path / "data")
     assert "config.h" in output["git_patch"]
     assert output["recheck"]["build"]["ok"] is True
