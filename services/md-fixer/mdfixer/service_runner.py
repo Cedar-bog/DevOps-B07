@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 import urllib.error
@@ -387,17 +388,29 @@ def _redundant_edges(report: Mapping) -> tuple[tuple[str, str], ...]:
 
 def _run_command(command: str, cwd: Path, timeout: float) -> CommandOutcome:
     try:
-        result = subprocess.run(
-            ["/bin/sh", "-lc", command],
-            cwd=str(cwd),
-            env=safe_env(),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-            check=False,
-        )
+        args = ["/bin/sh", "-lc", command]
+        options = {
+            "cwd": str(cwd),
+            "env": safe_env(),
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+        }
+        if os.name == "posix":
+            with subprocess.Popen(
+                args, **options, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+            ) as process:
+                try:
+                    stdout, stderr = process.communicate(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    raise
+                result = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+        else:
+            result = subprocess.run(args, **options, capture_output=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as exc:
         return CommandOutcome(False, None, command, "", "", True, f"timed out after {timeout:g}s")
     except OSError as exc:
@@ -591,6 +604,8 @@ def run_contract_repair(
             )
 
         build = _run_command(build_command, sandbox, min(COMMAND_TIMEOUT, _remaining(deadline)))
+        if build.timed_out:
+            raise ServiceError("EXEC_4002", build.error or "build timed out", {"stage": "build"})
         if not build.ok:
             reason = build.error or (build.stderr or build.stdout).strip() or "build command failed"
             rejected.append(_rejected(patch, reason))
@@ -606,6 +621,8 @@ def run_contract_repair(
             )
 
         verify = _run_command(test_command, sandbox, min(COMMAND_TIMEOUT, _remaining(deadline)))
+        if verify.timed_out:
+            raise ServiceError("EXEC_4002", verify.error or "verify timed out", {"stage": "verify"})
         observed_output = verify.stdout.rstrip("\r\n")
         output_matches = expected_test is None or observed_output == expected_test
         if not verify.ok or not output_matches:
