@@ -7,6 +7,8 @@ Dockerfile, and asks the caller-provided LLM to repair failures.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -165,6 +167,8 @@ def _run(
 ) -> CommandResult:
     try:
         return (runner or default_runner)(command, cwd or Path.cwd(), timeout)
+    except subprocess.TimeoutExpired as exc:
+        return CommandResult(-1, "", f"command timed out after {timeout:g}s", timeout, True)
     except (OSError, subprocess.SubprocessError) as exc:
         return CommandResult(126, "", str(exc), 0.0)
 
@@ -379,15 +383,19 @@ def _build_verify(
     name, started = _start_container(
         image_id, workdir, docker=docker, runner=runner, timeout=timeout
     )
-    if not _ok(started):
-        return False, "container start failed", clean_log(started.stdout + started.stderr)
     parts = []
     try:
+        if started.timed_out:
+            raise ServiceError("EXEC_4002", "verification container start timed out", {"stage": "container_start"})
+        if not _ok(started):
+            return False, "container start failed", clean_log(started.stdout + started.stderr)
         build = _exec(
             name, workdir, data["build"]["command"],
             docker=docker, runner=runner, timeout=min(BUILD_TIMEOUT, _remaining(deadline)),
         )
         parts.append(f"$ {data['build']['command']}\n{clean_log(build.stdout + build.stderr)}")
+        if build.timed_out:
+            raise ServiceError("EXEC_4002", "build command timed out", {"stage": "build_command", "log": "\n".join(parts)})
         if not _ok(build):
             return False, "build command failed", "\n".join(parts)
         verify = _exec(
@@ -395,6 +403,8 @@ def _build_verify(
             docker=docker, runner=runner, timeout=min(VERIFY_TIMEOUT, _remaining(deadline)),
         )
         parts.append(f"$ {data['verify']['command']}\n{clean_log(verify.stdout + verify.stderr)}")
+        if verify.timed_out:
+            raise ServiceError("EXEC_4002", "verify command timed out", {"stage": "verify", "log": "\n".join(parts)})
         if not _ok(verify):
             return False, "verify command failed", "\n".join(parts)
         expected = data["verify"].get("expected_output")
@@ -461,7 +471,12 @@ def run_contract_repair(
     for iteration in range(1, int(data["max_iterations"]) + 1):
         _remaining(deadline)
         dockerfile = repo / "Dockerfile.draft"
-        dockerfile.write_text(apt_mirror_variant(current, mirror) or current, encoding="utf-8")
+        effective = apt_mirror_variant(current, mirror) or current
+        dockerfile.write_text(effective, encoding="utf-8")
+        evidence = work_dir / "logs"
+        evidence.mkdir(parents=True, exist_ok=True)
+        (evidence / f"round-{iteration:02d}-candidate.Dockerfile").write_text(current, encoding="utf-8")
+        (evidence / f"round-{iteration:02d}-effective.Dockerfile").write_text(effective, encoding="utf-8")
         tag = f"b07-draft:{job_id}-{iteration}"
         try:
             build = build_image(
@@ -474,6 +489,27 @@ def run_contract_repair(
             )
         except DockerError as exc:
             raise ServiceError("ENV_3002", str(exc), {"rounds": rounds}) from exc
+
+        _write_round_log(work_dir, iteration, "build", build.log)
+        (evidence / f"round-{iteration:02d}-build.json").write_text(
+            json.dumps({
+                "command": build.command, "exit_code": build.exit_code,
+                "timed_out": build.timed_out, "failure_class": build.failure_class,
+                "image_ref": build.image_tag, "image_id": build.image_id,
+                "started_at": build.started_at, "finished_at": build.finished_at,
+                "duration_s": build.duration_s,
+                "candidate_sha256": hashlib.sha256(current.encode("utf-8")).hexdigest(),
+                "effective_sha256": hashlib.sha256(effective.encode("utf-8")).hexdigest(),
+            }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        )
+        if build.timed_out:
+            rounds.append({
+                "iteration": iteration, "log": _round_log(build.log),
+                "log_file": f"logs/round-{iteration:02d}-build.log",
+                "changes": f"candidate from round {iteration}",
+                "rationale": "image build timed out; stop the task",
+            })
+            raise ServiceError("EXEC_4002", "image build timed out", {"stage": "image_build", "rounds": rounds})
 
         if not build.ok():
             last_failure = build.log
@@ -497,19 +533,28 @@ def run_contract_repair(
             current = selection.candidate.text
             continue
 
-        ok, reason, log = _build_verify(
-            build.image_id or "",
-            data,
-            docker=docker,
-            runner=runner,
-            deadline=deadline,
-        )
+        try:
+            ok, reason, log = _build_verify(
+                build.image_id or "", data, docker=docker, runner=runner, deadline=deadline,
+            )
+        except ServiceError as exc:
+            log = str(exc.details.get("log", str(exc)))
+            combined = f"# image build\n{build.log}\n# container verification\n{log}"
+            rounds.append({
+                "iteration": iteration, "log": _round_log(combined),
+                "log_file": _write_round_log(work_dir, iteration, "combined", combined),
+                "changes": f"candidate from round {iteration}", "rationale": str(exc),
+            })
+            raise ServiceError(exc.code, str(exc), {"stage": exc.details.get("stage"), "rounds": rounds}) from exc
+        _write_round_log(work_dir, iteration, "verify", log)
+        combined = f"# image build\n{build.log}\n# container verification\n{log}"
+        combined_path = _write_round_log(work_dir, iteration, "combined", combined)
         if not ok:
             last_failure = log
             rounds.append({
                 "iteration": iteration,
                 "log": _round_log(log),
-                "log_file": _write_round_log(work_dir, iteration, "verify", log),
+                "log_file": combined_path,
                 "changes": f"candidate from round {iteration}",
                 "rationale": f"{reason}; send the log to the LLM",
             })
@@ -529,13 +574,13 @@ def run_contract_repair(
         rounds.append({
             "iteration": iteration,
             "log": _round_log(log),
-            "log_file": _write_round_log(work_dir, iteration, "verify", log),
+            "log_file": combined_path,
             "changes": f"candidate from round {iteration}",
             "rationale": "build and verify commands exited with 0",
         })
         return RepairOutcome(
             output={
-                "dockerfile": current,
+                "dockerfile": effective,
                 "image_ref": build.image_tag,
                 "rounds": rounds,
                 "final_build": "success",

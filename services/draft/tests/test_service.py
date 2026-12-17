@@ -196,3 +196,79 @@ def test_apt_mirror_variant_rewrites_debian_sources():
     assert "deb.debian.org" in lines[1]
     assert "repo.huaweicloud.com" in lines[1]
     assert apt_mirror_variant("FROM python:3.13-slim\nRUN echo hi\n", "repo.huaweicloud.com") is None
+
+
+def _service_e14_fixture(monkeypatch, *, image_timeout=False, command_timeout=None):
+    from draft import service_runner
+    from draft.docker import BuildResult, CommandResult
+
+    def clone(repository, destination, deadline):
+        destination.mkdir()
+        (destination / "Dockerfile").write_text(
+            "FROM debian:stable\nRUN apt-get update\nWORKDIR /app\nCOPY . .\nRUN make\n",
+            encoding="utf-8",
+        )
+
+    monkeypatch.setattr(service_runner, "_clone", clone)
+    monkeypatch.setattr(service_runner, "build_image", lambda *args, **kwargs: BuildResult(
+        ["docker", "build"], -1 if image_timeout else 0, "", "",
+        "image build evidence", "b07-draft:job-probe-1",
+        None if image_timeout else "sha256:" + "a" * 64, None,
+        "TIMEOUT" if image_timeout else "NONE", image_timeout,
+        "2026-12-17T00:00:00Z", "2026-12-17T00:00:01Z", 1.0,
+    ))
+    commands = []
+
+    def runner(command, cwd, timeout):
+        commands.append(command)
+        stage = "container_start" if command[1] == "run" else (
+            "build_command" if command[1] == "exec" and command[-1] == "make" else
+            "verify" if command[1] == "exec" else "cleanup"
+        )
+        timed_out = stage == command_timeout
+        return CommandResult(-1 if timed_out else 0, "1\n", "", 0.01, timed_out)
+
+    return service_runner, runner, commands
+
+
+@pytest.mark.parametrize("stage", ["image_build", "container_start", "build_command", "verify"])
+def test_service_timeout_stops_task_and_keeps_evidence(tmp_path, monkeypatch, stage):
+    module, runner, commands = _service_e14_fixture(
+        monkeypatch, image_timeout=stage == "image_build",
+        command_timeout=stage if stage != "image_build" else None,
+    )
+    data = validate_request(request())
+    data["max_iterations"] = 1
+    with pytest.raises(module.ServiceError) as error:
+        module.run_contract_repair(data, object(), "job-probe", tmp_path / "job", runner=runner)
+    assert error.value.code == "EXEC_4002"
+    assert error.value.details["stage"] == stage
+    assert (tmp_path / "job/logs/round-01-build.log").read_text() == "image build evidence"
+    assert len(error.value.details["rounds"]) == 1
+    if stage != "image_build":
+        assert any(command[1:3] == ["rm", "-f"] for command in commands)
+
+
+def test_service_exports_effective_dockerfile_and_full_build_record(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    module, runner, commands = _service_e14_fixture(monkeypatch)
+    data = validate_request(request())
+    data["max_iterations"] = 1
+    result = module.run_contract_repair(
+        data, object(), "job-probe", tmp_path / "job", runner=runner,
+        apt_mirror="mirror.example.invalid",
+    )
+    root = tmp_path / "job"
+    effective = (root / "repo/Dockerfile.draft").read_text()
+    assert result.output["dockerfile"] == effective
+    assert "mirror.example.invalid" in effective
+    original = (root / "logs/round-01-candidate.Dockerfile").read_text()
+    assert "mirror.example.invalid" not in original
+    record = json.loads((root / "logs/round-01-build.json").read_text())
+    assert record["image_id"] == "sha256:" + "a" * 64
+    assert record["effective_sha256"] == hashlib.sha256(effective.encode()).hexdigest()
+    complete_log = (root / result.output["rounds"][0]["log_file"]).read_text()
+    assert "image build evidence" in complete_log and "make test" in complete_log
+    assert set(result.output) == {"dockerfile", "image_ref", "rounds", "final_build", "final_verify"}
