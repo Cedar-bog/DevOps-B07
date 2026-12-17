@@ -73,6 +73,16 @@ def test_preflight_reports_presence_without_values_and_requires_host_confirmatio
     assert e14.preflight(cfg, environ=env, checkout=tmp_path, same_docker_host=True)["status"] == "READY"
 
 
+def test_https_gateway_requires_basic_pair_but_loopback_does_not(cfg):
+    cfg.update(draft_url="https://example.org/draft", repair_url="https://example.org/mdfixer")
+    env = {name: "test-only-marker" for name in e14.AUTH_NAMES}
+    check = e14.preflight(cfg, environ=env)
+    assert "B07_USER" in check["missing"] and "B07_PASSWORD" in check["missing"]
+    cfg.update(draft_url="http://127.0.0.1:28080", repair_url="http://127.0.0.1:28081")
+    check = e14.preflight(cfg, environ=env)
+    assert "B07_USER" not in check["missing"] and "B07_PASSWORD" not in check["missing"]
+
+
 def artifact_fixture():
     jid = "job-" + "a" * 32
     raw = b'{"current":"run"}'

@@ -33,7 +33,7 @@ CONFIG_KEYS = {
     "schema_version", "repository", "configuration_id", "build", "verify", "recheck",
     "a07_url", "draft_url", "repair_url", "timeouts", "analysis_image_prefix", "a07_verify_incremental",
 }
-AUTH_NAMES = ("A07_API_TOKEN", "B07_USER", "B07_PASSWORD", "LLM_API_URL", "LLM_API_KEY", "LLM_MODEL")
+AUTH_NAMES = ("A07_API_TOKEN", "LLM_API_URL", "LLM_API_KEY", "LLM_MODEL")
 
 
 class E14Error(RuntimeError):
@@ -96,7 +96,12 @@ def load_config(path: Path, environ=None) -> dict:
 
 def preflight(cfg: dict, *, environ=None, checkout: Path | None = None, same_docker_host=False) -> dict:
     env = os.environ if environ is None else environ
-    checks = {"credential_present": {name: bool(env.get(name)) for name in AUTH_NAMES},
+    # The B07 Python APIs have no Basic auth on loopback. HTTPS gateways may add it.
+    required = list(AUTH_NAMES)
+    if any(env.get(name) for name in ("B07_USER", "B07_PASSWORD")) or any(
+            urllib.parse.urlsplit(cfg[key] or "").scheme == "https" for key in ("draft_url", "repair_url")):
+        required.extend(("B07_USER", "B07_PASSWORD"))
+    checks = {"credential_present": {name: bool(env.get(name)) for name in required},
               "draft_endpoint_configured": bool(cfg["draft_url"]),
               "repair_endpoint_configured": bool(cfg["repair_url"]),
               "linux_execution_host": sys.platform == "linux",
@@ -299,10 +304,13 @@ def verify_report(report, source, cfg, job_id):
 
 def run(cfg, out: Path, checkout: Path):
     env = os.environ
-    basic = base64.b64encode((env["B07_USER"] + ":" + env["B07_PASSWORD"]).encode()).decode()
+    b07_headers = {}
+    if env.get("B07_USER") and env.get("B07_PASSWORD"):
+        basic = base64.b64encode((env["B07_USER"] + ":" + env["B07_PASSWORD"]).encode()).decode()
+        b07_headers["Authorization"] = "Basic " + basic
     a = Client(cfg["a07_url"], {"Authorization": "Bearer " + env["A07_API_TOKEN"]})
-    draft = Client(cfg["draft_url"], {"Authorization": "Basic " + basic})
-    repair = Client(cfg["repair_url"], {"Authorization": "Basic " + basic})
+    draft = Client(cfg["draft_url"], b07_headers)
+    repair = Client(cfg["repair_url"], b07_headers)
     trace = "trace-e14-" + uuid4().hex
     result = {"status": "RUNNING", "trace_id": trace, "stages": [], "rc_accepted": False,
               "scope": "real B07 HTTP services, A07 detection API and independent local A07 Docker worker"}
