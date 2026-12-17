@@ -183,7 +183,7 @@ def diagram():
     return p
 
 
-def add_block(doc, block, figures):
+def add_block(doc, block, figures, *, appendix=False):
     kind = block["kind"]
     if kind == "h":
         doc.add_heading(block["text"], 2)
@@ -210,7 +210,7 @@ def add_block(doc, block, figures):
             r.font.size = Pt(10.5)
             font_properties(r._r)
     elif kind == "table":
-        table(doc, block["headers"], block["rows"], block["widths"], size=9.7 if block.get("dense") else 10.2)
+        table(doc, block["headers"], block["rows"], block["widths"], size=9.7 if appendix or block.get("dense") else 10.2)
     elif kind == "code":
         p = doc.add_paragraph()
         p.paragraph_format.line_spacing = 1.03
@@ -304,7 +304,19 @@ def main():
             doc.add_page_break()
         doc.add_heading(page["title"], 1)
         for block in page["blocks"]:
-            add_block(doc, block, figures)
+            count = len(doc.paragraphs)
+            add_block(doc, block, figures, appendix=page.get("appendix", False))
+            if page.get("appendix"):
+                for p in doc.paragraphs[count:]:
+                    if p.text:
+                        p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+                        p.paragraph_format.line_spacing = 1.03
+                        p.paragraph_format.space_after = Pt(4)
+                        for run in p.runs:
+                            if p.style.name == "Heading 2":
+                                run.font.size = Pt(12)
+                            elif block["kind"] not in ["placeholder", "note", "code"]:
+                                run.font.size = Pt(11)
     doc.save(DOCX)
     print("DOCX", DOCX)
     print("SOURCE_PAGES", len(content["pages"]), "BODY_SECTIONS", sum(not p.get("appendix") for p in content["pages"]))
