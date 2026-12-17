@@ -1,0 +1,22 @@
+{
+  "schema_version": "b07-e14-1",
+  "repository": {
+    "url": "https://github.com/Cedar-bog/DevOps-B07.git",
+    "base_commit": "0773c286d5a1f7429a4bb6c22e5404df12cea43d",
+    "target_commit": "c2260e1310afa6a2d0f46380b529a6dd62d82903"
+  },
+  "configuration_id": "e14-b07-shipping-gcc-o0",
+  "build": {"command": "make app", "clean_command": "make clean", "workdir": "/app"},
+  "verify": {"command": "./app 4", "base_expected_output": "12", "target_expected_output": "19"},
+  "recheck": {
+    "header": "policy.h", "macro": "HEAVY_PARCEL_FEE",
+    "old_value": "7", "new_value": "9", "target": "app", "program": "./app",
+    "expected_output": "21", "timeout_seconds": 120
+  },
+  "a07_url": "https://1.94.202.85",
+  "draft_url": null,
+  "repair_url": null,
+  "timeouts": {"draft": 1200, "detection": 900, "repair": 600, "poll": 1800},
+  "analysis_image_prefix": "b07-e14-analysis",
+  "a07_verify_incremental": true
+}
