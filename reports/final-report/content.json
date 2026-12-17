@@ -1,0 +1,172 @@
+{
+  "title": "DevOps 课程期末项目报告",
+  "subtitle": "DRAFT 构建环境生成与 MDFixer 缺失依赖修复",
+  "date": "2026 年 12 月 17 日",
+  "repository": "https://github.com/Cedar-bog/DevOps-B07",
+  "source_commit": "02023e9e3796081691c818c9e7da096c881753b8",
+  "members": [["姚睿哲", "241250022", "yaorz26"], ["郑悫", "241250026", "Cedar-bog"], ["王师师", "241250064", "Shishi-w"], ["刘雯", "241250103", "Gogo1101"]],
+  "pages": [
+    {
+      "title": "1 项目概述与完成目标",
+      "blocks": [
+        {"kind":"p","text":"本组围绕构建过程中的两类问题开展实现与验证：一类是项目缺少可用的容器构建环境，另一类是 Makefile 漏写依赖，导致修改头文件后程序没有重新编译。B07 实现 DRAFT 和 MDFixer，并与 A07 的 BuildChecker、EChecker 对接，形成从环境生成、依赖检测到修复与复检的协作流程。[S1][S2]"},
+        {"kind":"h","text":"1.1 需求与验收目标"},
+        {"kind":"p","text":"DRAFT 根据项目与失败日志生成 Dockerfile 候选，只有镜像构建成功且程序运行结果符合预期，才接受候选。MDFixer 消费缺失依赖报告，按原有声明风格生成补丁，并在独立沙箱内验证构建、程序输出及头文件修改后的增量重建。跨组任务需要绑定代码提交、配置和产物，避免使用旧报告修复新版本。"},
+        {"kind":"table","headers":["范围","初稿采用的完成状态","证据与边界"],"rows":[["契约与工程环境","已完成","Schema、ADR、锁文件、镜像与脚本；E4 有服务器构建记录。"],["DRAFT","已完成课程样例实现与验证","E5/E6 修复实例、E7 CI；不据小样本声称通用生成成功率。"],["MDFixer","已完成课程范围实现与验证","四种声明风格、E8 前后对照、E10 接受与拒绝事务。"],["E11/E12 集成","已完成本组集成及共享样例恢复联调","E12 最后一次独立复检为 A07 本地 Docker worker。"],["E13 交叉测试","按项目记录已结项","线上复测结论可定位；最终原始附件待补入本次材料。"],["E14 候选发布","本稿暂列未完成有效验收","现有证据包标记作废；有效发布证据待补，不能仅凭标签判定通过。"]],"widths":[1.0,1.65,3.55]},
+        {"kind":"h","text":"1.2 最终交付边界"},
+        {"kind":"p","text":"已有交付包括两项 Python 服务、HTTP/CLI 入口、任务与产物契约、Dockerfile、部署脚本、测试与 CI 配置，以及分阶段运行证据。本报告围绕已实现部分说明工程过程，不将论文的大规模评测结果视为本组结果，也不将共享生成样例等同于真实项目发布验收。"},
+        {"kind":"placeholder","id":"P02","text":"待补充：E14 有效候选提交、部署与验收记录。补齐前保留上述状态；TASKS.md 的“已完成”登记与现有作废说明存在差异，需由负责人核对。"},
+        {"kind":"note","text":"阅读约定：正文 [S] 为仓库或公开记录，[E] 为附件证据，详见附录 A。橙色“待补充”项为有意保留的初稿占位，汇总于附录 B。"}
+      ]
+    },
+    {
+      "title": "2 系统设计与模块接口",
+      "blocks": [
+        {"kind":"p","text":"系统按职责分为四个服务。B07 负责环境生成与缺失依赖修复，A07 负责全量及跨提交增量检测。服务间交接代码版本、环境引用、基线缓存及 MD 报告；所有阶段通过 trace_id 关联，便于从最终补丁追溯到上游输入。[S2][S3]"},
+        {"kind":"figure","name":"architecture","caption":"图 1 四服务与产物流向。图示为协作关系；E12 的独立复检实际由 A07 本地 Docker worker 执行。"},
+        {"kind":"h","text":"2.1 异步 Job 与幂等受理"},
+        {"kind":"p","text":"构建、检测和修复可能持续较长时间，因此采用先受理、后查询的异步 Job 模型。B07 的 HTTP 入口通过队列调度任务，SQLite 保存任务与幂等信息。相同幂等键和输入用于避免重复执行；同键不同输入应拒绝。服务重启后会处理被中断的任务，而非把未完成任务当作成功。[S3][S4]"},
+        {"kind":"table","headers":["接口或字段","用途"],"rows":[["POST /v1/dockerfile-jobs","提交 DRAFT 任务，受理后返回 job_id。"],["POST /v1/repair-jobs","提交修复任务，绑定代码提交与 MD 报告。"],["GET /v1/jobs/{job_id}","查询状态、错误与产物引用。"],["trace_id / commit / configuration_id","分别标识协作链路、源码版本和构建配置。"],["artifact://pair07/{job}/{file}","标识任务产物，按约定读取并核对 SHA-256。"]],"widths":[2.65,3.55]},
+        {"kind":"h","text":"2.2 产物引用与设计取舍"},
+        {"kind":"p","text":"ADR 选择按引用传递报告、日志和补丁，避免把大文件反复塞进查询响应。消费者校验生产任务、类型、代码版本和哈希，再消费文件。异步方式带来任务持久化、轮询和清理成本，但使耗时构建与请求连接解耦。ADR 的生命周期约定与当前服务实现仍需在发布验收时逐项核对，不能直接把设计文本当作运行证明。[S3]"},
+        {"kind":"note","text":"状态边界：SUCCEEDED 表示任务执行结束并成功产生结果；检测任务仍可能发现缺陷，修复任务还需检查 accepted=true。"}
+      ]
+    },
+    {
+      "title": "3 核心实现与代表性修复实例",
+      "blocks": [
+        {"kind":"h","text":"3.1 DRAFT：把模型候选纳入可验证的修复循环"},
+        {"kind":"p","text":"DRAFT 将当前 Dockerfile、错误日志及可选项目说明组织成提示词，从回复中提取候选。保留基线的修复模式检查 FROM、WORKDIR、COPY、构建及运行指令的约束；服务从零生成模式采用相应的基本校验。候选先过结构与保护规则，再进入真实构建和运行验证，防止通过改变程序行为来掩盖环境错误。[S4]"},
+        {"kind":"p","text":"候选选择按已使用历史、归一化多数一致、错误关键词和模型裁决逐级处理。构建失败时采集日志供下一轮使用；构建成功后检查退出码和预期输出，超时则清理运行资源。每轮保存提示词、回复、候选、构建及验证记录，达到成功条件或迭代上限后写入 result.json。"},
+        {"kind":"table","headers":["E5/E6 输入与预期","实际结果及定位"],"rows":[["坏 Dockerfile 在精简镜像中执行 make；预期定位缺失工具","E5 保存 make: not found，候选增加 build-essential。"],["E5 两种提示词共 6 个候选；保留项目运行语义","多数票与关键词未唯一裁决，R4 选择先装依赖的候选；构建退出 0，输出 hello E3。"],["E6 自动化重复同类修复流程","归档记录初始 MISSING_MAKE，1 轮修复后 SUCCEEDED，输出 hello E3。[E05][E06]"]],"widths":[2.7,3.5]},
+        {"kind":"h","text":"3.2 MDFixer：只修复缺失边，验证通过后接受"},
+        {"kind":"p","text":"MDFixer 校验报告与源码版本、路径和目标，解析 Makefile 并识别直接、宏、混合及隐式声明。显式规则按原风格补充依赖；简单隐式规则可生成 .d 方案，复杂情况允许交给 LLM。生成阶段输出补丁与计划，不直接改源项目。验证阶段复制沙箱，检查补丁应用、clean 构建、程序输出、头文件修改后的增量重建及依赖重检，全部通过才接受并写回；失败保留源文件并记录回滚。[S5]"},
+        {"kind":"code","text":"# E8 的最小修复：保留 REDUNDANT，只追加缺失依赖\n-main.o: main.c unused.h\n+main.o: main.c unused.h config.h"},
+        {"kind":"p","text":"E8 在 Windows/MinGW-w64 环境对照：首次构建两组均输出 1；将 config.h 的 VALUE 从 1 改为 2 后，修复前 make -q 返回 0、程序仍输出 1，修复后返回 1、重新编译链接并输出 2。该对照说明仅有 clean 构建成功不足以验证依赖声明。[E08]"},
+        {"kind":"note","text":"验证边界：MDFixer 默认声明重检读取规则与 .d 文件，不等同于调用 A07 动态检测器；E12 另有 A07 独立复检证据。"},
+        {"kind":"placeholder","id":"P07","text":"待补充：核对历史 E5 环境说明。归档报告记为 Windows + Docker Desktop；当前仓库约定 Docker 仅在服务器运行，本稿保留历史来源，不将其作为当前复现方式。"}
+      ]
+    },
+    {
+      "title": "4 版本协作、构建与持续交付实践",
+      "blocks": [
+        {"kind":"h","text":"4.1 版本管理与跨组协作"},
+        {"kind":"p","text":"仓库按 contracts、design、fixtures、services 和 scripts 分离契约、决策、样例、实现与工具，运行产物放在被忽略的 work/evidence 中，并以附件交付。开发围绕任务编号和阶段分支推进；共享接口通过 Schema、正反例和跨组 ADR 协商，避免双方对同一字段形成不同解释。[S1][S2]"},
+        {"kind":"p","text":"已有历史可定位 E2/B07-*、E3/B07-*、E7/006-007 等分支，以及类型化提交信息。E13 的问题通过 Issue #54 记录现象和输入，PR #55 关联修复与复测；合并提交 ceee122 可作为该次变更的版本定位。分支名称和提交本身说明协作轨迹，实际合并门禁仍需 CI 与保护配置证明。[S6]"},
+        {"kind":"table","headers":["采用的方法","解决的问题","已有证据"],"rows":[["Schema、ADR 和正反例先行","降低跨组输入输出解释不一致","contracts/、design/adr/；E12 正向 22、负向 7，失败 0。"],["锁定依赖和基础镜像","减少安装及构建环境漂移","requirements-dev.lock；服务 Dockerfile；E4 工具链导出。"],["统一 Makefile 与远程包装","统一构建、测试和证据目录","make all 依次执行 doctor/build/test/smoke/scan。"],["独立 Compose 与部署脚本","分离 DRAFT/MDFixer 部署与数据","deploy/ 与 scripts/deploy/；E11 服务调用记录。"]],"widths":[1.65,1.65,2.9]},
+        {"kind":"h","text":"4.2 可重复构建的具体证据"},
+        {"kind":"p","text":"E4 的 2026-10-19 两次 make all 记录由同一服务器生成，均为 14 项测试通过；环境自检各为 15 ok、1 warn、0 fail，工具链文件哈希一致。两次无缓存构建的镜像 ID 不同，因此本组验证的是步骤、工具链与可观察结果的重复性，未声称镜像逐字节可重复。[E04A]"},
+        {"kind":"p","text":"补充证据包还保存 12 月 7 日服务器冷构建退出 0、容器内 DRAFT 99 项测试通过及预期失败冒烟。该次测试版本与早期 E4 不同，不能把 14 与 99 当作同一版本的两次复跑。Windows 的 MDFixer 记录有 1 failed、215 passed、4 skipped，失败指向权限位断言差异，保留该例外而不写成全平台全通过。[E04B]"},
+        {"kind":"h","text":"4.3 持续交付范围"},
+        {"kind":"p","text":"两项服务已有镜像构建、独立 Compose、健康检查和部署脚本。源码中的资源限制、回退逻辑或配置声明可说明实现意图；四服务候选版本、镜像 digest、故障恢复与 RC 验收仍需要 E14 实跑证据，当前交付结论止于已有服务部署与阶段联调。"}
+      ]
+    },
+    {
+      "title": "5 测试层次、质量门禁与实际结果",
+      "blocks": [
+        {"kind":"p","text":"测试分为契约校验、模块单元测试、MDFixer 事务验证、服务集成和跨组复检。fake LLM 与 fake Docker 用于稳定覆盖错误分支，真实 Docker 运行用于验证容器行为；二者承担的证据作用不同，不能以离线替身测试推导真实模型或网络服务的成功率。[S4][S5][E07][E10]"},
+        {"kind":"table","headers":["层次与输入","预期行为","已有实际结果"],"rows":[["DRAFT：正常候选、改动运行指令、构建失败、输出不符、超时","只接受构建及运行均符合预期的候选","E7 三次 CI 各 74 项，failures=0、errors=0。"],["MDFixer：四种声明风格","生成可应用补丁和计划，源项目不变","E9 target/macro/hybrid/implicit 均 exit_code=0，source_unchanged=true。"],["E10 accept","全部检查通过并接受","accepted=true；修改头文件后重建，输出 2。"],["E10 reject-test","输出不符时拒绝并恢复","预期 99、实际 1；accepted=false，source_unchanged=true。"],["E10 reject-patch","坏补丁不进入正常接受路径","补丁应用失败；accepted=false，源项目保持不变。"],["E11：幂等、越界及报告异常","重复输入去重；错误输入可定位拒绝","幂等与路径边界 ok；schema/stale/type/hash 分别记录 REPAIR_6001/6002/6003/6004。"]],"widths":[2.0,1.7,2.5]},
+        {"kind":"h","text":"5.1 CI 的触发、阶段与归档"},
+        {"kind":"p","text":"当前 E7/E10 工作流由各分支 push 和 pull_request 触发，在 Ubuntu runner 上配置 Python 3.11，按哈希锁文件安装依赖并检查语法。E7 执行 DRAFT 门禁；E10 先运行 MDFixer 测试，再执行三场景门禁。结束时按 always 条件归档日志、JUnit 和阶段产物，当前配置的保留期为 14 天。[S7]"},
+        {"kind":"p","text":"归档中的 E7 运行号为 42255601940、42255738813、42255819789，各 74 项通过；E10 为 45014063372、45014095011、45014335503，各 174 项通过且三场景总门禁通过。三场景中的拒绝事务可返回非零退出码，门禁仍通过，因为“正确拒绝”本身就是预期行为。[E07][E10]"},
+        {"kind":"placeholder","id":"P04","text":"待补充：main 分支保护的实际设置截图或导出，以及一次失败阻止合并、修复后恢复通过的记录。当前已具备 CI 配置与成功运行，不据此单独证明保护策略正在生效。"},
+        {"kind":"note","text":"统计口径：上述数量属于归档时对应提交，不是本次整理重新运行的结果，也不代表当前 HEAD 的最新测试总数。完整 SHA 和运行定位见附录 A。"}
+      ]
+    },
+    {
+      "title": "6 E12 跨组联调与功能验收",
+      "blocks": [
+        {"kind":"p","text":"A07 提供的 b07-handoff-e12.zip 补充了真实服务请求、任务状态、报告与缓存、修复补丁和独立复检。输入为公开共享课程样例 pair07-e12-sample：base=d04d45fe…，target=9a2f8e85…；完整提交和任务 ID 见附录 A。统一 trace_id 将五阶段结果绑定在同一链路中。[E12]"},
+        {"kind":"table","headers":["阶段及执行方","输入与验收重点","实际结果"],"rows":[["DRAFT / B07","生成 Dockerfile；在 A07 构建并运行","任务 SUCCEEDED，返回环境在 A07 运行输出 1。"],["全量检测 / A07","base 的实际与声明依赖","SUCCEEDED；发现缺少 config.h，保留冗余 unused.h。"],["增量检测 / A07","target 消费上行全量缓存","SUCCEEDED；新增缺少 extra.h，当次报告用于修复。"],["MDFixer / B07","核对当次报告哈希并生成补丁","SUCCEEDED、accepted=true；追加 config.h、extra.h，保留 unused.h。"],["独立复检 / A07","本地 Docker worker 应用补丁并检测","MISSING=0；保留 REDUNDANT unused.h；程序输出 1。"]],"widths":[1.35,2.35,2.5]},
+        {"kind":"h","text":"6.1 从首次超时到恢复成功"},
+        {"kind":"p","text":"首次编排在 A07 构建返回的 Dockerfile 时超过 900 秒，原 result.json 为 FAILED；交接记录将现象定位为 Debian 包下载缓慢。环境恢复后复用已完成的 DRAFT，分步继续全量、增量、修复和复检，续跑 result.json 为 SUCCEEDED。本组据此证明恢复后的协作链路成立，不把它描述为编排脚本一次无干预执行成功。"},
+        {"kind":"h","text":"6.2 结果的独立性与完整性"},
+        {"kind":"p","text":"MDFixer 返回的头文件变更验证中，expected_output 与 observed_output 均为 2，rebuilt=true。A07 独立复检验证了原输出 1 与缺失边消除，但未独立重复头文件变更实验。最后一步为本地容器 worker，不能写成第五次线上 HTTP 任务。最终仍有 REDUNDANT，因此结论为“无 MISSING”，不表述为“无任何缺陷”。"},
+        {"kind":"p","text":"本次离线整理核对了全量、增量两阶段共四份报告/缓存哈希与任务元数据一致，修复请求引用当次增量报告及匹配哈希，补丁与服务返回一致。交接摘要另记录九份产物校验及三次追踪重分析；本次没有重跑其检测器。"},
+        {"kind":"placeholder","id":"P03","text":"待补充：请 A07 确认并重生成交接 manifest。抽查 14 个文件时，两份说明文件 README.md、E12-联调记录.md 与现有清单不匹配，其余抽查项匹配；清单在本地接收后生成，也不能证明云端传输前后逐字节一致。"}
+      ]
+    },
+    {
+      "title": "7 问题迭代、E13 结项与发布局限",
+      "blocks": [
+        {"kind":"h","text":"7.1 真实缺陷：把宏值误作完整程序输出"},
+        {"kind":"p","text":"A07 在 E13 使用校准样例调用线上 MDFixer：程序原输出 25，头文件宏从 3 改为 5 后完整程序应输出 27，请求已明确传入 recheck.expected_output=27。服务实际观察到 27，却按宏值 5 比较，误拒绝正确补丁。A07 独立应用同一补丁后动态检测和增量重建通过，帮助把问题定位到预期输出的传递，而非补丁生成。[S6]"},
+        {"kind":"p","text":"修复使服务按请求中的完整 expected_output 进行比较，并完善构建/运行超时的 TIMED_OUT 标记及 Linux 进程组清理。PR #55 记载原输入线上复测后，A07 校准样例输出 27、B07 运费样例输出 21，补丁均被接受；相关修复合并至 ceee122，Issue #54 已关闭。[S6]"},
+        {"kind":"placeholder","id":"P01","text":"待补充：将 E13 最终成功复测的请求、终态、补丁、日志和 C1-C8 门禁附件纳入报告归档。负责人已按项目记录结项；现有 report-001 包保留较早失败，本占位表示最终原始附件待归集，不表示需要重做 E13。"},
+        {"kind":"h","text":"7.2 工程判断与改进方向"},
+        {"kind":"p","text":"这次迭代表明，任务状态、补丁正确性和业务验收是不同层次。SUCCEEDED 不能替代 accepted；宏的新值不能替代程序的预期输出；只有使用同一输入复测，才能把修复前后结果连接起来。E12 的下载超时还说明环境恢复应保留失败现场、标明复用阶段，而不是覆盖原结果后宣称一次成功。"},
+        {"kind":"h","text":"7.3 E14 发布验收与当前局限"},
+        {"kind":"p","text":"现有 E14 附件明确将教学包环境的旧证据作废。仓库登记与 RC 标签不能替代真实项目五阶段验证、四服务版本锁定及故障恢复测试。本稿暂不作“最终候选已验收”的结论。组员转述的仓库 allowlist 可能影响取仓或检测，但当前没有对应拒绝回执，原因列为待确认，不据此判定 A07 功能未完成。[E14]"},
+        {"kind":"placeholder","id":"P02","text":"待补充：候选 SHA/CI、四服务 Compose 与镜像 digest/健康及资源记录、真实项目五阶段输入输出与产物哈希、超时/坏补丁/单服务不可用及恢复、Release Notes/已知问题/回退步骤和 RC 验收。若仍阻塞，填入错误响应、影响阶段与最终状态。"},
+        {"kind":"p","text":"现有验证以课程小样例为主，尚不足以支持复杂 Makefile、任意项目与模型输出的普遍正确性，也没有形成大规模成功率或性能评估。默认声明重检与 A07 动态检测的覆盖不同，应继续保持两类结果的来源标记。"}
+      ]
+    },
+    {
+      "title": "8 团队分工、个人贡献与 AI 使用",
+      "blocks": [
+        {"kind":"p","text":"小组成员及阶段职责依据仓库 TASKS.md 整理。表中“任务归属”与“提交作者”分开理解：共同实现、审阅或运行取证可能由不同成员完成，不能仅据代码行数认定个人贡献。以下材料为当前可定位依据，成员最终核对处保留占位。[S1][S2]"},
+        {"kind":"table","headers":["成员","主要工作","可定位材料"],"rows":[["姚睿哲\n241250022","DRAFT 自动修复核心；MDFixer 解析、补丁与测试；E13 互测及修复","59980c9（E6 核心）；38570b2/ceee122（E13）；Issue #54、PR #55。"],["郑悫\n241250026","统一契约与 ADR；LLM 适配；CI、HTTP 服务、独立部署及 E11 集成","contracts/、design/adr/、api.py、job_store.py；89d1456、88d7d17；CI 与 E11 归档。"],["王师师\n241250064","契约负例与校验；AI 记录；E3/E4 取证；E7 超时测试与汇总；E8 复现","contracts/validate.py；design/AI_USAGE.md；7fe169a；E4 双次对照及 E8 报告。"],["刘雯\n241250103","DRAFT E5 人工复现；服务容器化；MDFixer 沙箱、构建、接受与回滚；报告证据整理；承担 E14","E05/report.md；sandbox.py/build.py/accept.py/rollback.py 的任务分工；report-001 索引。E14 成果待有效验收材料支持。"]],"widths":[1.15,2.45,2.6]},
+        {"kind":"p","text":"协作采用先固定样例与契约、再分别实现、最后交叉验证的方式。E13 由 A07 给出可复现输入和独立补丁对照，B07 定位并部署修复，再以原输入复测；E12 则由 A07 编排并提供结果，B07 提供线上 DRAFT/MDFixer。该分工使服务生产者与消费者都能检查接口语义。"},
+        {"kind":"placeholder","id":"P05","text":"待补充：四位成员最终核对贡献表；补齐刘雯等成员可对应的原始提交/运行材料定位，以及共同工作的人工审阅或协作说明。上述阶段职责不自动视为逐项作者归属证明。"},
+        {"kind":"h","text":"8.1 AI 辅助与人工责任"},
+        {"kind":"p","text":"已有 design/AI_USAGE.md 记录 E2、E3、部分 E4 和 E8 的 AI 建议、人工采纳/修改/拒绝理由及验证。DRAFT 中调用模型生成候选属于系统功能，E5 保存提示词与回复；开发时使用 AI 生成或检查实现则属于开发过程，两者分别说明。测试替身与实际模型运行也分别记录。[S8][E05]"},
+        {"kind":"p","text":"本报告初稿由 Codex 协助核对课程要求、读取既有代码与脱敏证据、整理文字、生成架构图与排版；没有据此新增运行结果，也未重新执行项目 Docker、部署或 CI。文中占位和事实边界有待小组人工审阅后收口。"},
+        {"kind":"placeholder","id":"P06","text":"待补充：确认其他阶段是否另有 AI_USAGE 记录；按真实使用情况补充工具、主要建议、人工判断与验证依据。未使用的阶段如实说明，不事后编造对话。"}
+      ]
+    },
+    {
+      "title": "9 复现、使用说明与交付边界",
+      "blocks": [
+        {"kind":"h","text":"9.1 环境与配置"},
+        {"kind":"p","text":"源码要求 Python >=3.11；CI 采用 Python 3.11，Make/GCC/Git 用于 MDFixer，真实构建在具备 Docker 的服务器进行。当前仓库约定本机不提供服务，统一命令通过 scripts/remote/ 包装调用服务器。维护者自行配置服务器访问、STUDENT_ID、DOCKER_GID 和模型参数；报告不包含真实密码、密钥或鉴权头。HTTP 调用中的鉴权由双方维护者按既有方式配置。[S4][S5][S9]"},
+        {"kind":"h","text":"9.2 从源码到门禁的最小步骤"},
+        {"kind":"code","text":"# 在服务器侧的干净仓库副本或等价 Linux 验证环境\npython3 -m venv .venv\n. .venv/bin/activate\npython -m pip install --require-hashes -r requirements-dev.lock\npython contracts/validate.py\npython scripts/gates/run_e7_gate.py\npython -m pytest services/md-fixer/tests -q\npython scripts/gates/run_e10_gate.py --out work/report-repro-e10"},
+        {"kind":"p","text":"预期：契约校验无失败，E7/E10 总门禁退出 0；E10 生成 summary.json 和 gate/ 下三场景结果。拒绝场景自身退出非零符合预期，读取 gate.passed 和 source_unchanged 判断是否正确拒绝。目录应使用新的名称，避免覆盖历史取证；历史 74/174 的测试数量以归档提交为准。"},
+        {"kind":"h","text":"9.3 当前远程构建、修复和部署入口"},
+        {"kind":"code","text":"# 本地 Bash/WSL 控制端，访问配置由维护者预先完成\nmake all STUDENT_ID=<学号>\nmake auto-repair FIXTURE=fixtures/draft EXPECTED_OUTPUT='hello E3'\nbash scripts/deploy/deploy-draft.sh\nbash scripts/deploy/deploy-mdfixer.sh"},
+        {"kind":"p","text":"make all 应在同一个新时间戳目录保存各步骤证据。冒烟样例刻意缺少 make，因此“坏构建失败且签名匹配”才是该冒烟的成功条件。真实自动修复成功还需 result.json.status=SUCCEEDED、构建退出 0 和输出 hello E3。部署脚本会更新服务，只应由维护者在约定服务器窗口执行；本次报告整理未执行上述命令。"},
+        {"kind":"h","text":"9.4 复核附件与最终交付"},
+        {"kind":"p","text":"复核 E12 时先读取联调记录，再查 result.json、阶段 state.json、报告和补丁；最后一步以本地 worker 结果核查。E13 按 Issue/PR 记录定位修复结论，待 P01 补齐后核对原始终态。最终提交应同时提供本报告、源代码及必要构建配置、两份已整理证据包和补充附件。所有链接需由小组确认教师可访问。[E12][S6]"},
+        {"kind":"note","text":"初稿结论：本组已实现课程范围的 DRAFT/MDFixer，并有测试、服务集成和共享样例联调证据；E13 已按项目记录结项。E14 有效候选发布验收及附录 B 中材料尚待补齐，本稿不将缺证据项目写成已验收。"}
+      ]
+    },
+    {
+      "title": "附录 A 证据与来源索引（1/2）",
+      "appendix": true,
+      "blocks": [
+        {"kind":"p","text":"附件定位以压缩包内路径为准，不依赖整理者电脑的绝对路径。R1=report-001-evidence.zip，其根目录为 report-001/；R2=b07-handoff-e12.zip，其根目录为 b07-handoff-e12/。下列 E 路径除明确说明外均相对相应包根；S 路径相对 B07 仓库。源代码阅读基点为 02023e9e3796081691c818c9e7da096c881753b8，报告不把该 HEAD 当作全部历史实验的运行提交。"},
+        {"kind":"table","headers":["编号","来源与文件定位","支撑内容"],"rows":[["S1/S2","README.md；TASKS.md；项目 Wiki","成员、职责、阶段目标。TASKS 有工作区改动，本稿按已读取内容整理。"],["S3","contracts/task.schema.json；design/adr/B07-ADR-0001-async-job-model.md；B07-ADR-0002-artifact-passing.md","Job 模型、状态、产物交接与设计取舍。"],["S4","services/draft/draft/{candidate,pipeline,api,job_store}.py","DRAFT 候选、修复循环与 HTTP/持久化。"],["S5","services/md-fixer/mdfixer/{style,patch,gate,recheck,api}.py","风格修复、沙箱验证与默认重检边界。"],["S7/S9",".github/workflows/e7-quality-gate.yml；e10-quality-gate.yml；Makefile；scripts/deploy/；requirements-dev.lock","实际 CI 配置、复现与部署入口。索引旧名 e8e10-quality-gate.yml 以当前文件名纠正。"],["S8","design/AI_USAGE.md","AI 建议、人工判断及验证记录。"],["E04A","仓库本地 work/2026-10-19T17-18-21Z/、work/2026-10-19T22-29-16Z/、work/对照结果.md","早期 E4 两次服务器运行。该部分尚需随最终提交单独打包。"],["E04B","R1/E04/evidence/server/{build.log,test.log,smoke.json,toolchain.lock}；E04/evidence/README.md","12 月补取服务器证据与 Windows 测试例外。"],["E05/E06","R1/E05/report.md；E05/evidence/work/；E06/evidence/work/2026-11-02T10-47-49Z/result.json、initial/、iter-01/","人工候选修复与自动化一轮成功记录。"],["E08/E09","R1/E08/evidence/{report.md,logs/,fixed/}；E09/evidence/2026-11-14T14-31-36Z/summary.json 及四种风格子目录","修复前后对照、风格补丁与源项目保护。"],["E10/E11","R1/E10/evidence/<运行号>-1/e10/{summary.json,gate/}；E11/evidence/2026-11-25T17-17-40Z/{summary.json,repair/,faults/}","接受/拒绝事务与本组服务集成。"]],"widths":[0.75,3.35,2.1]},
+        {"kind":"note","text":"本稿未读取 .env、归档中的环境配置或其他凭据文件。E4 构建、扫描结果按已有报告定位，不将有限扫描推导为绝对无泄露保证。"}
+      ]
+    },
+    {
+      "title": "附录 A 证据与来源索引（2/2）",
+      "appendix": true,
+      "blocks": [
+        {"kind":"h","text":"A.1 CI 运行与版本对应"},
+        {"kind":"table","headers":["阶段 / 运行号","对应提交 SHA","归档结果"],"rows":[["E7 / 42255601940","23160e2a0851f7f416181310d06dbe9bc9f56742","74 项通过"],["E7 / 42255738813","70124dae53b8eb0ad711d3f2664cb93722329a12","74 项通过"],["E7 / 42255819789","d73535781741d6bd6b08c11db215c322f99d589e","74 项通过"],["E10 / 45014063372","67d8b07057557de3290817437151a8bef182d357","174 项 + 三场景通过"],["E10 / 45014095011","d6155ab6fa98fc14afdbbc376d1f90dc31223302","174 项 + 三场景通过"],["E10 / 45014335503","343701e9cbbab08b2bd572b9d46ce9ee6b6b4f5a","174 项 + 三场景通过"]],"widths":[1.75,3.15,1.3]},
+        {"kind":"p","text":"每条运行对应 R1/E07 或 E10 的 evidence/<运行号>-1/，读取 commit.txt、junit.xml、gate.log 或 e10/gate/gate.json。在线运行可按 https://github.com/Cedar-bog/DevOps-B07/actions/runs/<运行号> 定位；原始归档用于应对在线附件到期。"},
+        {"kind":"h","text":"A.2 E12 完整链路定位"},
+        {"kind":"p","text":"R2 的 evidence/e12-full-20261201T172632Z/ 保存初始失败与恢复构建；evidence/e12-resumed-20261201T175619Z/ 保存续跑。共享仓库为 https://github.com/jkiuiui0058/pair07-e12-sample.git。base=d04d45fec4ed919eee6fef98a46449bb3083cbcc，target=9a2f8e85d7877cc439ea4a0634b4fb6982c8abe4。"},
+        {"kind":"table","headers":["阶段","完整 job_id"],"rows":[["DRAFT","job-15ad3af2730847a383cc07dbb6ecbb35"],["全量","job-7ff3ac2fb5374bb3803763cfeefe77a4"],["增量","job-180eead80003411782b721dd5b5fb6f8"],["修复","job-526b9631a8534a2b9275b0ab25ef8409"],["A07 本地复检","job-adb3ee5d98a744c68c563bcdafb454d5"]],"widths":[1.25,4.95]},
+        {"kind":"p","text":"trace_id=trace-ca79000e191c485a9988d7af21cb16a8。补丁 SHA-256=e5532ee117db5342e93e4f74609030f25d82e74b00ae801803393413f7d0ec17。原始结果见各阶段 state.json、repair/candidate.patch 及本地复检 evidence/report.json。"},
+        {"kind":"h","text":"A.3 E13/E14 及公开记录"},
+        {"kind":"link","label":"[S6] Issue #54：缺陷输入、复现与关闭记录","url":"https://github.com/Cedar-bog/DevOps-B07/issues/54"},
+        {"kind":"link","label":"[S6] PR #55：修复、两个样例线上复测与 CI","url":"https://github.com/Cedar-bog/DevOps-B07/pull/55"},
+        {"kind":"p","text":"E13 较早证据见 R1/E13/evidence/{test-a07/,gate/}，其中 b07-shipping-hosted-repair.json 是修复前失败；最终成功原始附件列 P01。E14 作废说明见 R1/E14/README.md，发布验收材料列 P02。"}
+      ]
+    },
+    {
+      "title": "附录 B 待补充材料与替换位置",
+      "appendix": true,
+      "blocks": [
+        {"kind":"p","text":"本表是初稿占位清单，不改变既定任务分工，也不要求为报告新增无关功能。材料补齐后，先核对输入版本与结果，再替换对应正文占位；尚未完成的工作保留原因、影响与最终状态。"},
+        {"kind":"table","headers":["编号 / 位置","需要补充的具体材料","补齐后的处理"],"rows":[["P01\n第 7 节","E13 两个样例成功复测的请求/终态、accepted 与补丁、输出 27/21 的日志、C1-C8 汇总；现成 B07-E13-evidence.zip 如含这些材料可直接用。","以原始附件补强已记录的结项结论，不要求重做实验。"],["P02\n第 1、7 节","E14 候选 SHA/CI；四服务 Compose、镜像 digest、健康与资源；真实项目五阶段及哈希；三类故障和恢复；Release Notes、回退、RC 验收。","核对后更新完成状态；若仍阻塞，填入脱敏错误响应和影响。"],["P03\n第 6 节","A07 确认两份 E12 说明文件与清单不一致的原因，并提供更新后的 manifest；若无云端摘要，继续保留此限制。","更新附件完整性说明，避免声称现有清单全通过。"],["P04\n第 5 节","分支保护配置与一次失败阻止合并、修复后恢复的记录。","区分工作流运行成功与实际强制门禁。"],["P05\n第 8 节","成员核对贡献表，补齐个人提交/实验材料定位与共同工作说明。","替换任务归属层面的占位，不按提交作者替他人认领工作。"],["P06\n第 8 节","E5-E7、E9-E14 等阶段实际 AI 使用或未使用说明；本报告人工审阅结论。","补充现有 AI_USAGE 的覆盖范围与证据定位。"],["P07\n第 3 节","历史 E5 的实际 Docker 执行环境、当时阶段约束或对应服务器证据。","如实说明历史环境差异，统一当前复现入口。"]],"widths":[0.9,3.35,1.95]},
+        {"kind":"h","text":"最终提交前的收口项"},
+        {"kind":"p","text":"确认正文占位均已补齐或明确保留；将 E04A 本地归档及 P01 新附件随报告提交；确认源码版本、链接访问权限与证据可读性；四位成员审阅完成范围与贡献；按助教入口提交报告、项目本体和过程证据。新版课程要求为 12 月 20 日前提交，B07 汇报安排为 12 月 23 日、每组 18 分钟以内，具体入口以助教通知为准。"},
+        {"kind":"p","text":"参考论文方向：DRAFT 对应 Automatic Dockerfile Generation with Large Language Models（ICSE 2026）；MDFixer 对应 Automatic Fixing of Missing Dependency Errors（ASE 2025）。论文为方法参考，本稿不引用其评测数据作为本组实验结果。"},
+        {"kind":"note","text":"版本说明：材料整理初稿，2026-12-17。保留可编辑源与 Word 文件，待补齐材料后统一更新 PDF。"}
+      ]
+    }
+  ]
+}
